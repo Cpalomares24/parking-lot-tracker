@@ -28,6 +28,18 @@ class MetadataTests(unittest.TestCase):
         self.assertNotIn('DELETE FROM', sql)
         self.assertNotIn('DROP TABLE', sql)
 
+    def test_seeds_required_requirement_types_before_use(self):
+        generate(self.csv, self.out)
+        sql = self.out.read_text()
+        seed = sql.index('INSERT INTO requirement_type (code,name,description)')
+        permit = sql.index("('PERMIT','Permit required'")
+        reserved = sql.index("('RESERVED','Reserved parking'")
+        first_rule = sql.index('INSERT INTO lot_requirement')
+        self.assertLess(seed, first_rule)
+        self.assertLess(permit, first_rule)
+        self.assertLess(reserved, first_rule)
+        self.assertIn('ON DUPLICATE KEY UPDATE requirement_type_id=requirement_type_id;', sql)
+
     def test_deterministic(self):
         generate(self.csv, self.out, seed=17)
         original = self.out.read_bytes()

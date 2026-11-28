@@ -60,6 +60,11 @@ def generate(csv_path='data/synthetic/occupancy.csv', output='data/synthetic/met
         '-- Adds records only for SYN_ lots in this CSV; no DELETE or DROP.',
         f'USE `{database}`;',
         'START TRANSACTION;',
+        '-- Lookup types needed by generated metadata (also present in sample_data.sql).',
+        'INSERT INTO requirement_type (code,name,description) VALUES '
+        "('PERMIT','Permit required','Only vehicles with a valid parking permit'),"
+        "('RESERVED','Reserved parking','Spaces reserved in advance') "
+        'ON DUPLICATE KEY UPDATE requirement_type_id=requirement_type_id;',
     ]
     for index, (code, capacity) in enumerate(lots.items()):
         if not code.startswith('SYN_'):
