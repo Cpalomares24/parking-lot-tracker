@@ -16,6 +16,7 @@ The project includes a terminal-based analysis and search interface, a browser-b
 - Store parking lot information and historical occupancy records.
 - Calculate parking availability by hour.
 - Search, filter, and compare parking availability across different lots.
+
 - Display parking lots, filters, and hourly trends on a browser-based website.
 - Export database-backed parking data to the website with `export_data_js.py`.
 - Model regular hours, closures, holiday exceptions, access requirements, and rates in the extended database schema.
@@ -77,9 +78,9 @@ python -m pip install -r requirements.txt
 
 If PowerShell blocks activation, use `.venv\Scripts\python.exe` to run the remaining Python commands without activating the environment.
 
-### 3. Initialize the MySQL database
+### 3. Initialize or upgrade the MySQL database
 
-Start MySQL Server using your operating system's service manager or MySQL installation tools. Run the existing schema with an administrative MySQL account:
+For a **new installation**, start MySQL Server using your operating system's service manager or MySQL installation tools. Run the base schema with an administrative MySQL account:
 
 ```bash
 mysql -u root -p < schema.sql
@@ -94,7 +95,22 @@ sudo systemctl start mysql
 sudo mysql < schema.sql
 ```
 
-The base schema creates the `parking_tracker` database, seven tables, the `v_occupancy` view, and seed requirement types. The extended schema in `schema_v2_special_cases.sql` adds closure reasons, holidays, and dated special hours; `website_views.sql` adds website-facing views and the lot-status function. **None of these scripts loads the occupancy dataset.** Do not rerun initialization scripts on an existing populated database without reviewing their effects.
+The base schema creates the `parking_tracker` database, seven tables, the `v_occupancy` view, and seed requirement types. **It does not load the occupancy dataset.** Do not rerun the base schema on a populated database.
+
+#### New installations: complete the database setup
+
+After the base schema, apply the v2 extension and website views using the same administrative MySQL connection method:
+
+```bash
+mysql -u root -p < schema_v2_special_cases.sql
+mysql -u root -p < website_views.sql
+```
+
+The v2 extension adds closure reasons, holidays, and dated special hours. The website script adds three views and `fn_lot_status()`. Run the v2 migration **only once**; it is not fully repeatable. For Ubuntu installations using socket-authenticated root, substitute `sudo mysql` for `mysql -u root -p` as shown above.
+
+#### Existing installations: upgrade without resetting data
+
+After updating your local repository files (for example, using `git pull` on the appropriate branch), **skip `schema.sql`** if `parking_tracker` already exists. Apply only the missing v2 extension and then the website views, using the commands above. If v2 is already installed, skip its migration; `website_views.sql` can be rerun. These scripts do not require reimporting existing occupancy readings. Do not run `sample_data.sql` as part of an upgrade unless you intentionally want to reset demonstration metadata.
 
 Verify the schema using a MySQL account that can access the database:
 
@@ -297,41 +313,45 @@ For example, searching at hour `12` with five lots, `yes` for closed lots, and `
 
 **Data-source limitation:** Availability percentages are calculated from real historical UCI occupancy readings. Operating hours, open/closed status, faculty/general restrictions, and parking rates in the interactive search are **simulated for demonstration** because the UCI dataset does not supply those fields. They should not be treated as verified real-world parking conditions.
 
-### 10. Generate and test synthetic parking datasets
+### 10. Generate and import synthetic parking datasets
 
-The synthetic dataset tools generate reproducible, fictional parking records for demonstrations and database testing. They do not connect to MySQL or execute SQL. Use them with the v2 schema (`schema.sql` followed by `schema_v2_special_cases.sql`). Generated records are not live availability or verified parking policies.
+ParkSmart can generate reproducible fictional parking data for demonstrations and testing. The generators produce a UCI-compatible `occupancy.csv` and matching v2 `metadata.sql` (hours, restrictions, rates, closures, holidays, and special schedules). They generate files only; they do not connect to MySQL.
 
-With the Python virtual environment activated, generate occupancy readings and then metadata for the **same** lot codes:
+Ensure the database has the base and v2 schemas installed as described in **Step 3**, and configure your MySQL connection as in **Step 4**.
 
 ```bash
 python generate_parking_data.py --lots 10 --readings 168 --seed 42
-python generate_parking_metadata.py --csv data/synthetic/occupancy.csv --output data/synthetic/metadata.sql --seed 42
+python generate_parking_metadata.py --csv data/synthetic/occupancy.csv --seed 42
 python -m unittest discover -s tests -v
 ```
 
-The default `data/synthetic/` directory is Git-ignored. `occupancy.csv` uses the existing four-column UCI-compatible import format; `metadata.sql` adds regular and special hours, closures, holidays, access requirements, and rates. The occupancy generator rotates through campus, shopping, commuter, event, and overnight profiles. Options include `--lots` (number of lots), `--readings` (per lot), `--interval` (minutes), `--start` (`YYYY-MM-DD HH:MM:SS`), `--seed`, and `--anomalies` (fraction from 0 to 1). Use `--overwrite` on either generator only when deliberately replacing an existing generated output. The metadata generator also supports `--database` to select the database named in its SQL; its default is `parking_tracker_test`.
+This creates 10 lots with 1,680 occupancy readings. Both generators support reproducible seeds, configurable output paths, and `--overwrite` protection. The occupancy generator also supports lot count, readings per lot, interval, start timestamp, and anomaly rate. Run either script with `--help` for all options. Output is written to the Git-ignored `data/synthetic/` directory.
 
-**Use a disposable database for imports.** Existing schema scripts explicitly target `parking_tracker`; make temporary copies that redirect both database creation and `USE` statements to a test database before executing them. Do not run the original initialization scripts against a populated database. In the disposable database, load the base schema and v2 migration, and optionally `website_views.sql`; do not run `sample_data.sql` because it deletes and replaces existing metadata. After creating an authorized MySQL account for the test database, import the occupancy CSV first:
-
-```bash
-MYSQL_DATABASE=parking_tracker_test python import_data.py data/synthetic/occupancy.csv --source SYNTHETIC
-```
-
-Then **inspect** the first lines of `data/synthetic/metadata.sql` to confirm its `USE` statement names the intended disposable database, and execute it with an appropriately authorized MySQL client:
+Import the occupancy readings into the configured `parking_tracker` database:
 
 ```bash
-mysql -u YOUR_TEST_DB_USER -p < data/synthetic/metadata.sql
+python import_data.py data/synthetic/occupancy.csv --source SYNTHETIC
 ```
 
-The metadata generator initializes the `PERMIT` and `RESERVED` requirement lookup types if missing, and resolves lot references by unique `lot_code` rather than assuming numeric IDs. The generated metadata SQL is intended for a fresh import; running it repeatedly can create duplicate records or fail uniqueness checks. The existing importer remains compatible with UCI data and defaults to source `UCI_BHAM_2016`; `--source SYNTHETIC` labels newly imported synthetic readings appropriately. Reimporting the same occupancy CSV skips duplicate lot/timestamp readings.
+The source label distinguishes generated readings from the UCI dataset. Reimporting the same occupancy CSV skips duplicate lot/timestamp readings.
 
-For a website export smoke test, use the existing `export_data_js.py` with `MYSQL_DATABASE` set to the disposable database and an output path outside the repository (for example `/tmp/parksmart-synthetic-data.js`). Do not overwrite the team's committed `data.js` during testing. Generating metadata does not automatically change the website UI; it remains a separate integration step.
+Next, inspect the `USE` statement at the beginning of `data/synthetic/metadata.sql`. **The metadata generator must target the intended database** (normally `parking_tracker`; use `--database parking_tracker` explicitly if your installed generator still defaults to `parking_tracker_test`). Then execute the SQL using an authorized MySQL account:
+
+```bash
+mysql -u root -p < data/synthetic/metadata.sql
+```
+
+The metadata generator seeds missing `PERMIT` and `RESERVED` lookup types and references lots by their unique codes. Generated metadata is intended for a fresh import and may fail if run repeatedly. `sample_data.sql` is **not required** and resets existing demonstration metadata; do not run it after loading synthetic metadata.
+
+To export website data without overwriting the team's committed `data.js`, use `export_data_js.py` with a separate output path. The website reads an exported snapshot rather than querying MySQL directly.
+
+**Optional isolated testing:** Use a separate database by redirecting the schema scripts' hardcoded `parking_tracker` references, setting `MYSQL_DATABASE` for the importer/exporter, and passing `--database` to the metadata generator. A disposable database is not required for ordinary use.
 
 ## Database Design
 
 The MySQL database is defined by `schema.sql` and `schema_v2_special_cases.sql`, with website queries in `website_views.sql`. Design references include `Parking_Tracker_DB_Design_v2.pdf` and `er_v2.dot` (the original design files are also retained).
 
-The base schema defines seven tables: `parking_lot`, `occupancy_reading`, `lot_hours`, `lot_closure`, `requirement_type`, `lot_requirement`, and `rate_plan`. The v2 extension adds `closure_reason`, `holiday`, and `lot_special_hours`. The `v_occupancy` view classifies readings as `OK`, `NEGATIVE`, or `OVER_CAPACITY`; the website views provide hourly aggregates and lot profiles. `fn_lot_status` evaluates closure, special-hours, and regular-hours rules in that order.
+The base schema defines seven tables: `parking_lot`, `occupancy_reading`, `lot_hours`, `lot_closure`, `requirement_type`, `lot_requirement`, and `rate_plan`. The v2 extension adds `closure_reason`, `holiday`, and `lot_special_hours`. The `v_occupancy` view classifies readings as `OK`, `NEGATIVE`, or `OVER_CAPACITY`; the website views provide hourly aggregates and lot profiles. `fn_lot_status()` evaluates closure, special-hours, and regular-hours rules in that order.
 
 The schema includes primary and foreign keys, uniqueness constraints, indexes, and validation constraints. Occupancy timestamps are stored as lot-local wall-clock values (`Europe/London` for the UCI data), not automatically converted to UTC.
 
@@ -342,19 +362,19 @@ The schema includes primary and foreign keys, uniqueness constraints, indexes, a
 | `schema.sql` | Creates the base MySQL schema and occupancy view. |
 | `schema_v2_special_cases.sql` | Adds closure reasons, holidays, and special hours. |
 | `website_views.sql` | Defines website-facing views and lot-status function. |
-| `sample_data.sql` | Populates demonstration metadata for the original lots; resets metadata tables. |
+| `sample_data.sql` | Populates demonstration metadata for original lots; resets metadata tables. |
 | `Parking_Tracker_DB_Design_v2.pdf` | Extended database design document. |
 | `er_v2.dot` | Extended entity-relationship diagram source. |
 | `Parking_Tracker_DB_Design.pdf` | Database design and implementation notes. |
 | `er.dot` | Entity-relationship diagram source. |
 | `load_uci.sql` | Reference CSV-to-MySQL SQL loader. |
 | `load_uci_inserts.sql` | SQL insert-based UCI dataset loader. |
-| `import_data.py` | Reusable CSV-to-MySQL importer with optional `--source` labeling. |
+| `import_data.py` | CSV-to-MySQL importer with optional `--source` labeling. |
 | `generate_parking_data.py` | Generates reproducible synthetic occupancy CSV files. |
 | `generate_parking_metadata.py` | Generates matching v2 metadata SQL. |
 | `tests/` | Automated generator and importer tests. |
 | `export_data_js.py` | Exports database-backed parking data to website JavaScript. |
-| `index.html`, `script.js`, `styles.css`, `data.js` | Browser-based ParkSmart website and its exported data. |
+| `index.html`, `script.js`, `styles.css`, `data.js` | Browser-based ParkSmart website and exported data. |
 | `analyze_parking.py` | Sample occupancy and available-space analysis. |
 | `availability_by_hour.py` | Average availability grouped by hour. |
 | `mysql_parking_data.py` | Top-five historical availability lookup for a selected hour. |
@@ -367,7 +387,7 @@ The schema includes primary and foreign keys, uniqueness constraints, indexes, a
 
 - **`ModuleNotFoundError: No module named 'mysql'`:** Activate `.venv` and run `python -m pip install -r requirements.txt`.
 - **`Access denied for user`:** Verify the username, password, and MySQL account authentication method. A root account using `auth_socket` is not the same as password-based root login.
-- **`Unknown database 'parking_tracker'` or missing tables:** Initialize the schema in step 3.
+- **`Unknown database 'parking_tracker'` or missing tables:** Initialize the schema in Step 3. If an optional `parking_tracker_test` database is referenced, either create and initialize it or regenerate metadata for `parking_tracker`.
 - **CSV file not found:** Confirm `data/dataset.csv` exists or pass an explicit CSV path.
 - **CSV capacity mismatch:** The importer intentionally refuses conflicting capacity values; inspect the CSV and existing `parking_lot` record rather than overwriting it automatically.
 - **Unexpected duplicate count:** Import statistics depend on which readings are already present. Repeated imports should not add duplicate lot/timestamp readings.
@@ -375,7 +395,7 @@ The schema includes primary and foreign keys, uniqueness constraints, indexes, a
 
 ## Development Status
 
-ParkSmart includes a MySQL-backed data pipeline, a terminal search interface, a browser-based website, extended parking rules, and synthetic dataset generators. The original UCI importer was tested on Ubuntu 24.04 with MySQL 8.0.46. The synthetic-data workflow was also verified in a separate MySQL test database using 10 lots and 1,680 occupancy readings, including metadata import, status-function checks, and JavaScript export. The website is a static frontend backed by an exported snapshot, not a live database connection.
+ParkSmart includes a MySQL-backed data pipeline, terminal search, browser-based website, extended parking rules, and synthetic dataset generators. The original UCI importer was tested on Ubuntu 24.04 with MySQL 8.0.46. The synthetic-data workflow was verified using 10 lots and 1,680 occupancy readings in a separate MySQL test database, including metadata import, status-function checks, and JavaScript export. The website uses an exported data snapshot, not a live database connection.
 
 ## Data Attribution
 

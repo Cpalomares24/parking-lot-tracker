@@ -21,7 +21,7 @@ def literal(value):
 
 
 def generate(csv_path='data/synthetic/occupancy.csv', output='data/synthetic/metadata.sql',
-             seed=42, overwrite=False, database='parking_tracker_test'):
+             seed=42, overwrite=False, database='parking_tracker'):
     if not database.replace('_', '').isalnum() or not (database[0].isalpha() or database[0] == '_'):
         raise ValueError('invalid database identifier')
     source = Path(csv_path)
@@ -131,7 +131,7 @@ def main():
     parser.add_argument('--csv', default='data/synthetic/occupancy.csv')
     parser.add_argument('--output', default='data/synthetic/metadata.sql')
     parser.add_argument('--seed', type=int, default=42)
-    parser.add_argument('--database', default='parking_tracker_test', help='Target database in generated SQL')
+    parser.add_argument('--database', default='parking_tracker', help='Target database in generated SQL')
     parser.add_argument('--overwrite', action='store_true')
     args = parser.parse_args()
     try:
