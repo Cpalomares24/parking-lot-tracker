@@ -350,7 +350,19 @@ mysql -u root -p < data/synthetic/metadata.sql
 
 The metadata generator seeds missing `PERMIT` and `RESERVED` lookup types and references lots by their unique codes. Generated metadata is intended for a fresh import and may fail if run repeatedly. `sample_data.sql` is **not required** and resets existing demonstration metadata; do not run it after loading synthetic metadata.
 
-To export website data without overwriting the team's committed `data.js`, use `export_data_js.py` with a separate output path. The website reads an exported snapshot rather than querying MySQL directly.
+#### Using the generated data
+
+After importing the synthetic datasets, the records are available to the existing database queries and analysis scripts.
+
+The website reads parking information from the committed `data.js` file rather than querying MySQL directly. To update the website with newly imported records, regenerate the file:
+
+```bash
+python export_data_js.py data.js
+```
+
+This overwrites the existing `data.js`. Refresh `index.html` in your browser to view the updated data.
+
+For testing without modifying the committed dataset, specify a separate output path. The website will continue using the original `data.js` unless it is explicitly regenerated.
 
 **Optional isolated testing:** Use a separate database by redirecting the schema scripts' hardcoded `parking_tracker` references, setting `MYSQL_DATABASE` for the importer/exporter, and passing `--database` to the metadata generator. A disposable database is not required for ordinary use.
 
