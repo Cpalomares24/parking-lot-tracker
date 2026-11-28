@@ -106,6 +106,13 @@ mysql -u root -p < schema_v2_special_cases.sql
 mysql -u root -p < website_views.sql
 ```
 
+**Ubuntu/Linux with socket-authenticated root:**
+
+```bash
+sudo mysql < schema_v2_special_cases.sql
+sudo mysql < website_views.sql
+```
+
 The v2 extension adds closure reasons, holidays, and dated special hours. The website script adds three views and `fn_lot_status()`. Run the v2 migration **only once**; it is not fully repeatable. For Ubuntu installations using socket-authenticated root, substitute `sudo mysql` for `mysql -u root -p` as shown above.
 
 #### Existing installations: upgrade without resetting data
@@ -335,7 +342,7 @@ python import_data.py data/synthetic/occupancy.csv --source SYNTHETIC
 
 The source label distinguishes generated readings from the UCI dataset. Reimporting the same occupancy CSV skips duplicate lot/timestamp readings.
 
-Next, inspect the `USE` statement at the beginning of `data/synthetic/metadata.sql`. **The metadata generator must target the intended database** (normally `parking_tracker`; use `--database parking_tracker` explicitly if your installed generator still defaults to `parking_tracker_test`). Then execute the SQL using an authorized MySQL account:
+Before importing, verify that the `USE` statement in `data/synthetic/metadata.sql` targets the intended database (`parking_tracker` by default). Execute the SQL using an administrative MySQL connection, following the authentication instructions in Step 3.
 
 ```bash
 mysql -u root -p < data/synthetic/metadata.sql
