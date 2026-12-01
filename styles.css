@@ -14,3 +14,12 @@
 .garage-dialog h3{font-size:15px;margin:24px 0 11px}.dialog-attributes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.dialog-attributes>div{padding:11px 12px;border:1px solid #e4edf2;border-radius:9px}.dialog-attributes strong{font-size:12px;overflow-wrap:anywhere}.dialog-hint{font-size:11px;line-height:1.6;color:var(--muted);margin:-5px 0 12px}.dialog-chart{height:145px;display:flex;align-items:end;gap:8px;border-bottom:1px solid #d9e5eb;padding:0 5px;margin-bottom:31px}.dialog-bar-group{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px}.dialog-bar{width:100%;max-width:34px;background:linear-gradient(0deg,#43c1aa,#a5e7db);border-radius:5px 5px 0 0;min-height:3px}.dialog-bar.selected{background:linear-gradient(0deg,#0c8176,#1ab99f)}.dialog-bar-value{height:14px;font-size:10px;font-weight:700;color:#0b897a}.dialog-bar-hour{font-size:10px;color:#70869a;margin-bottom:-19px}
 .dialog-notice{background:#f1f7fa;border:1px solid #e0edf3;border-radius:10px;padding:13px 15px;margin-top:40px}.dialog-notice strong{font-size:12px}.dialog-notice p,.dialog-disclaimer{font-size:11px;line-height:1.7;color:#667c8d;margin:6px 0 0}.dialog-disclaimer{margin-top:13px}
 @media(max-width:500px){.garage-dialog{padding:18px}.dialog-metrics{gap:6px}.dialog-metrics>div{padding:10px 7px}.dialog-metrics strong{font-size:16px}.dialog-chart{gap:4px}.dialog-attributes{gap:7px}}
+
+/* Operating statuses returned by the parking database. */
+.operating-status {font-size: 0.85rem;font-weight: 600;padding: 8px 10px;border-radius: 8px;margin: 10px 0;overflow-wrap: anywhere;}
+.operating-status.green {background: #dcfce7;color: #166534;}
+.operating-status.amber {background: #fef3c7;color: #92400e;}
+.operating-status.red {background: #fee2e2;color: #991b1b;}
+
+/* Neutral status when no parking date is selected. */
+.operating-status.neutral {background: #f1f5f9;color: #64748b;}

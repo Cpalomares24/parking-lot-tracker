@@ -20,7 +20,7 @@ ever written to a file.
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from getpass import getpass
 
 import mysql.connector
@@ -44,6 +44,67 @@ def fetch(cursor, sql):
     cursor.execute(sql)
     return cursor.fetchall()
 
+# Export operating statuses using the existing MySQL function.
+def fetch_parking_statuses(cur):
+    dates = {'2016-11-14'}
+
+    # Include dates with special operating hours.
+    for row in fetch(cur, """
+        SELECT special_date AS date_value
+        FROM lot_special_hours
+        UNION
+        SELECT holiday_date FROM holiday
+    """):
+        dates.add(str(row['date_value']))
+
+    # Include dates covered by temporary closures.
+    closures = fetch(cur, """
+        SELECT DATE(starts_at) AS start_date,
+               DATE(ends_at) AS end_date
+        FROM lot_closure
+    """)
+
+    for closure in closures:
+        current = closure['start_date']
+
+        # Include one week of demonstration dates for
+        # ongoing closures without an ending date.
+        end = closure['end_date']
+
+        if end is None:
+            end = current + timedelta(days=7)
+
+        while current <= end:
+            dates.add(str(current))
+            current += timedelta(days=1)
+
+    statuses = {}
+
+    # Let MySQL determine each garage's operating status.
+    for date in sorted(dates):
+        cur.execute("""
+            SELECT p.lot_id, h.hour_of_day,
+                   fn_lot_status(
+                       p.lot_id,
+                       TIMESTAMP(
+                           %s,
+                           MAKETIME(h.hour_of_day, 0, 0)
+                       )
+                   ) AS parking_status
+            FROM v_lot_profile p
+            CROSS JOIN v_overall_hourly h
+            WHERE p.is_total = 0
+        """, (date,))
+
+        for row in cur.fetchall():
+            lot_id = row['lot_id']
+            hour = str(row['hour_of_day'])
+
+            statuses.setdefault(lot_id, {})
+            statuses[lot_id].setdefault(date, {})
+            statuses[lot_id][date][hour] = row['parking_status']
+
+    return statuses
 
 def build(conn):
     cur = conn.cursor(dictionary=True)
@@ -66,7 +127,9 @@ def build(conn):
         WHERE is_total = 0
         ORDER BY display_name""")
 
+    parking_statuses = fetch_parking_statuses(cur)
     garages = []
+
     for p in profiles:
         lot_hours = per_lot.get(p['lot_id'], {})
         at14 = lot_hours.get(14, overall_by_hour[14])
@@ -79,6 +142,7 @@ def build(conn):
             'area': p['area'] or 'Birmingham',
             'parkingType': p['parking_type'],
             'payment': p['payment'],
+            'statusByDate': parking_statuses.get(p['lot_id'], {}), 
             # Extra field: real per-hour availability for this lot.
             # script.js can use it instead of the 14:00-based estimate.
             'hourly': {str(h): v for h, v in sorted(lot_hours.items())},
@@ -86,7 +150,6 @@ def build(conn):
 
     cur.close()
     return hourly, garages
-
 
 def write_js(path, hourly, garages):
     stamp = datetime.now().strftime('%Y-%m-%d %H:%M')
