@@ -1,5 +1,4 @@
-
- // ParkSmart frontend using exported MySQL parking data.
+// ParkSmart frontend using exported MySQL parking data.
 const hourSelect = document.getElementById('hourSelect');
 const dateSelect = document.getElementById('dateSelect');
 const sortSelect = document.getElementById('sortSelect');
@@ -9,6 +8,12 @@ const hourChart = document.getElementById('hourChart');
 const typeSelect = document.getElementById('typeSelect');
 const paymentSelect = document.getElementById('paymentSelect');
 const statusSelect = document.getElementById('statusSelect');
+const operatingSelect = document.getElementById('operatingSelect');
+const datasetSelect = document.getElementById('datasetSelect');
+
+// Active dataset used throughout the website.
+let activeHourly = PARKSMART_HOURLY;
+let activeGarages = PARKSMART_GARAGES;
 
 function formatHour(hour) {
   return `${hour % 12 || 12}:00 ${hour < 12 ? 'AM' : 'PM'}`;
@@ -20,7 +25,7 @@ function statusFor(percent) {
   return {label:'Usually busy', cls:'red'};
 }
 
-// Returns the garage's historical availability for the selected hour.
+// Returns the garage's average availability for the selected hour.
 function historicalAvailability(garage, hour) {
   const available = garage.hourly[hour];
   return Math.round(available);
@@ -37,7 +42,6 @@ function formatDate(date) {
     }
   );
 }
-
 
 // Read the operating status calculated by MySQL.
 function operatingStatus(garage, date, hour) {
@@ -97,19 +101,25 @@ function effectiveAvailability(garage, date, hour) {
 
 // Updates dashboard statistics using the loaded parking dataset.
 function renderDashboard(hour) {
-  const currentHour = PARKSMART_HOURLY.find(
+  const currentHour = activeHourly.find(
     row => row.hour === hour
   );
 
-  const busiestHour = PARKSMART_HOURLY.reduce(
+  const busiestHour = activeHourly.reduce(
     (lowest, row) =>
       row.available < lowest.available ? row : lowest
   );
 
   const average = currentHour.available.toFixed(2) + '%';
+  const isSynthetic = datasetSelect.value === 'synthetic';
 
   document.getElementById('locationCount').textContent =
-    PARKSMART_GARAGES.length;
+    activeGarages.length;
+
+  document.getElementById('locationDescription').textContent =
+  isSynthetic
+    ? 'Simulated parking locations'
+    : 'Historical parking locations';
 
   document.getElementById('heroHourLabel').textContent =
     `Typical availability at ${formatHour(hour)}`;
@@ -121,10 +131,27 @@ function renderDashboard(hour) {
     average;
 
   document.getElementById('selectedHourLabel').textContent =
-    `At ${formatHour(hour)} · historical`;
+    `At ${formatHour(hour)} · ${isSynthetic ? 'simulated' : 'historical'}`;
 
   document.getElementById('crowdedHour').textContent =
     formatHour(busiestHour.hour);
+
+  // Update dataset information and the available time range.
+  document.getElementById('datasetYear').textContent =
+    isSynthetic ? 'Synthetic' : '2016';
+
+  document.getElementById('datasetSource').textContent =
+    isSynthetic
+      ? 'Simulated parking data'
+      : 'UCI Parking Birmingham';
+
+  document.getElementById('chartHourRange').textContent =
+    `${formatHour(activeHourly[0].hour)} – ${
+      formatHour(activeHourly[activeHourly.length - 1].hour)
+    }`;
+
+  document.querySelector('.demo-tag').textContent =
+    isSynthetic ? 'Synthetic data demo' : 'Historical data demo';
 }
 
 // Safely display database text inside HTML templates.
@@ -138,11 +165,12 @@ function escapeHtml(value) {
 function renderGarages() {
   const hour = Number(hourSelect.value);
   const term = searchInput.value.trim().toLowerCase();
+  const isSynthetic = datasetSelect.value === 'synthetic';
 
-  const garages = PARKSMART_GARAGES.filter(g => {
+  const garages = activeGarages.filter(g => {
     const matchesSearch = [
       g.name, g.code, g.area, g.parkingType, g.payment
-    ].some(s => s.toLowerCase().includes(term));
+    ].some(s => String(s ?? '').toLowerCase().includes(term));
 
     const matchesType =
       typeSelect.value === 'all' ||
@@ -161,8 +189,18 @@ function renderGarages() {
         availability >= 30 && availability < 60) ||
       (statusSelect.value === 'busy' && availability < 30);
 
+    // Filter using the operating status calculated by MySQL.
+    const operating = operatingStatus(g, dateSelect.value, hour);
+
+    const matchesOperating =
+      !dateSelect.value ||
+      operatingSelect.value === 'all' ||
+      operating.message.toLowerCase().startsWith(
+        operatingSelect.value
+      );
+
     return matchesSearch && matchesType &&
-      matchesPayment && matchesStatus;
+      matchesPayment && matchesStatus && matchesOperating;
   });
 
   // Sort garages using closure-aware availability.
@@ -177,12 +215,12 @@ function renderGarages() {
   );
 
   document.getElementById('resultsLabel').textContent =
-    `${garages.length} of ${PARKSMART_GARAGES.length} locations shown`;
+    `${garages.length} of ${activeGarages.length} locations shown`;
 
   garageGrid.innerHTML = garages.length ? garages.map(g => {
-      const pct = effectiveAvailability(
-        g, dateSelect.value, hour
-      );
+    const pct = effectiveAvailability(
+      g, dateSelect.value, hour
+    );
 
     const operating = operatingStatus(
       g, dateSelect.value, hour
@@ -202,8 +240,8 @@ function renderGarages() {
           <span class="status ${status.cls}">${status.label}</span>
         </div>
 
-        <h3>${g.name}</h3>
-        <p class="garage-area">${g.area} · ${g.code}</p>
+        <h3>${escapeHtml(g.name)}</h3>
+        <p class="garage-area">${isSynthetic ? 'Simulated location' : escapeHtml(g.area)} · ${escapeHtml(g.code)}</p>
         <p class="operating-status ${operating.cls}">
           ${escapeHtml(operating.message)}
         </p>
@@ -225,6 +263,8 @@ function renderGarages() {
               ? 'available during closure'
               : isPartial
               ? 'estimated usable availability'
+              : isSynthetic
+              ? 'simulated availability'
               : 'historically available'
           }</span>
         </div>
@@ -241,13 +281,15 @@ function renderGarages() {
               ? 'Closed'
               : isPartial
               ? 'Adjusted estimate'
+              : isSynthetic
+              ? 'Simulated average'
               : 'Historical average'
           }</span>
         </div>
 
         <button type="button" class="details-button"
           data-garage-id="${g.id}"
-          aria-label="View details for ${g.name}">
+          aria-label="View details for this garage">
           View details <span aria-hidden="true">↗</span>
         </button>
       </article>`;
@@ -257,9 +299,9 @@ function renderGarages() {
   renderDashboard(hour);
 }
 
-// Displays overall historical parking trends.
+// Displays overall parking trends for the selected dataset.
 function renderChart(selectedHour) {
-  hourChart.innerHTML = PARKSMART_HOURLY.map(row => `
+  hourChart.innerHTML = activeHourly.map(row => `
     <div class="chart-column">
       <span class="chart-value">${
         row.hour === selectedHour
@@ -281,42 +323,95 @@ function renderChart(selectedHour) {
   `).join('');
 }
 
-// Populate the date selector using exported database dates.
-const availableDates = [
-  ...new Set(
-    PARKSMART_GARAGES.flatMap(
-      garage => Object.keys(garage.statusByDate || {})
+// Operating status filtering requires a selected date.
+function updateOperatingFilter() {
+  operatingSelect.disabled = !dateSelect.value;
+
+  if (!dateSelect.value) {
+    operatingSelect.value = 'all';
+  }
+}
+
+// Populate dates and hours from the currently selected dataset.
+function populateDatasetOptions() {
+  dateSelect.replaceChildren();
+  hourSelect.replaceChildren();
+
+  const availableDates = [
+    ...new Set(
+      activeGarages.flatMap(
+        garage => Object.keys(garage.statusByDate || {})
+      )
     )
-  )
-].sort();
+  ].sort();
 
-// Allow users to explore historical data without selecting a date.
-const defaultDateOption = document.createElement('option');
-defaultDateOption.value = '';
-defaultDateOption.textContent = 'No specific date';
-dateSelect.appendChild(defaultDateOption);
+  // Allow users to explore data without selecting a date.
+  const defaultDateOption = document.createElement('option');
+  defaultDateOption.value = '';
+  defaultDateOption.textContent = 'No specific date';
+  dateSelect.appendChild(defaultDateOption);
 
-// Add dates supported by the exported database.
-availableDates.forEach(date => {
-  const option = document.createElement('option');
+  // Add dates supported by the exported database.
+  availableDates.forEach(date => {
+    const option = document.createElement('option');
 
-  option.value = date;
-  option.textContent = formatDate(date);
+    option.value = date;
+    option.textContent = formatDate(date);
 
-  dateSelect.appendChild(option);
+    dateSelect.appendChild(option);
+  });
+
+  dateSelect.value = '';
+
+  // Populate the time selector using the available hours.
+  activeHourly.forEach(row => {
+    const option = document.createElement('option');
+    option.value = row.hour;
+    option.textContent = formatHour(row.hour);
+    option.selected = row.hour === 14;
+    hourSelect.appendChild(option);
+  });
+
+  updateOperatingFilter();
+}
+
+// Reset search and parking filters without changing datasets.
+function resetParkingFilters() {
+  searchInput.value = '';
+  dateSelect.value = '';
+  typeSelect.value = 'all';
+  paymentSelect.value = 'all';
+  statusSelect.value = 'all';
+  operatingSelect.value = 'all';
+  sortSelect.value = 'available';
+
+  updateOperatingFilter();
+}
+
+// Switch between historical and simulated parking datasets.
+function switchDataset() {
+  const isSynthetic = datasetSelect.value === 'synthetic';
+
+  activeHourly = isSynthetic
+    ? SYNTHETIC_HOURLY
+    : PARKSMART_HOURLY;
+
+  activeGarages = isSynthetic
+    ? SYNTHETIC_GARAGES
+    : PARKSMART_GARAGES;
+
+  resetParkingFilters();
+  populateDatasetOptions();
+  renderGarages();
+}
+
+dateSelect.addEventListener('change', () => {
+  updateOperatingFilter();
+  renderGarages();
 });
 
-dateSelect.value = '';
-dateSelect.addEventListener('change', renderGarages);
-
-// Populate the time selector from available historical hours.
-PARKSMART_HOURLY.forEach(row => {
-  const option = document.createElement('option');
-  option.value = row.hour;
-  option.textContent = formatHour(row.hour);
-  option.selected = row.hour === 14;
-  hourSelect.appendChild(option);
-});
+operatingSelect.addEventListener('change', renderGarages);
+datasetSelect.addEventListener('change', switchDataset);
 
 // Refresh the results when a filter changes.
 [hourSelect, sortSelect, typeSelect, paymentSelect, statusSelect]
@@ -325,15 +420,13 @@ PARKSMART_HOURLY.forEach(row => {
 searchInput.addEventListener('input', renderGarages);
 
 document.getElementById('resetFilters').addEventListener('click', () => {
-  searchInput.value = '';
-  dateSelect.value = '';
-  typeSelect.value = 'all';
-  paymentSelect.value = 'all';
-  statusSelect.value = 'all';
-  sortSelect.value = 'available';
+  resetParkingFilters();
   renderGarages();
 });
 
+// Load the historical dataset when the website first opens.
+datasetSelect.value = 'historical';
+populateDatasetOptions();
 renderGarages();
 
 // Accessible garage-details popup.
@@ -341,9 +434,9 @@ const garageDialog = document.getElementById('garageDialog');
 const closeDialogButton = document.getElementById('closeDialog');
 let previousFocus = null;
 
-
 function showGarageDetails(garage) {
   const hour = Number(hourSelect.value);
+  const isSynthetic = datasetSelect.value === 'synthetic';
 
   // Calculate availability using the selected date and operating status.
   const pct = effectiveAvailability(
@@ -380,7 +473,7 @@ function showGarageDetails(garage) {
     garage.name;
 
   document.getElementById('dialogArea').textContent =
-    `${garage.area} · ${garage.code}`;
+    `${isSynthetic ? 'Simulated location' : garage.area} · ${garage.code}`;
 
   document.getElementById('dialogStatus').innerHTML =
     `<span class="status ${status.cls}">${status.label}</span>`;
@@ -394,6 +487,8 @@ function showGarageDetails(garage) {
       ? 'Availability during closure'
       : isPartial
       ? 'Estimated usable availability'
+      : isSynthetic
+      ? 'Simulated availability'
       : 'Typical availability';
 
   document.getElementById('dialogCapacity').textContent =
@@ -424,7 +519,9 @@ function showGarageDetails(garage) {
     ['Payment', garage.payment === 'paid'
       ? 'Paid parking' : 'Free parking'],
     ['Location code', garage.code],
-    ['Data source', 'UCI Parking Birmingham (2016)']
+    ['Data source', isSynthetic
+      ? 'Synthetic parking dataset'
+      : 'UCI Parking Birmingham (2016)']
   ];
 
   const attributes = document.getElementById('dialogAttributes');
@@ -443,14 +540,14 @@ function showGarageDetails(garage) {
     attributes.appendChild(cell);
   });
 
-  // Preserve the original historical data in the hourly chart.
+  // Preserve the original dataset averages in the hourly chart.
   document.getElementById('dialogChart').innerHTML =
-    PARKSMART_HOURLY.map(row => {
+    activeHourly.map(row => {
       const value = historicalAvailability(garage, row.hour);
 
       return `
         <div class="dialog-bar-group"
-          title="${formatHour(row.hour)}: ${value}% available (historical average)">
+          title="${formatHour(row.hour)}: ${value}% available (${isSynthetic ? 'simulated' : 'historical'} average)">
 
           <span class="dialog-bar-value">
             ${row.hour === hour ? value + '%' : ''}
@@ -475,8 +572,8 @@ garageGrid.addEventListener('click', event => {
   const button = event.target.closest('[data-garage-id]');
   if (!button) return;
 
-  const garage = PARKSMART_GARAGES.find(
-    g => g.id === button.dataset.garageId
+  const garage = activeGarages.find(
+    g => String(g.id) === button.dataset.garageId
   );
 
   if (garage) showGarageDetails(garage);
